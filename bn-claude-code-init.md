@@ -142,6 +142,8 @@ git -C ~/.claude/agents status --short      # 應為空（工作區乾淨）
 
 **工具型 Skills**：`retrospective.md`、`lint-vault.md`、`explain-menu.md`（主對話 Read 後執行，不需建 stub，也不會出現在 Agent 清單）
 
+**完整 skill 包（資料夾）**：`tutorial-step-image/`（SKILL.md＋templates／scripts／assets，走 Skill 工具，安裝見 2c）
+
 **交接文件**：`README.md`、`CHANGELOG.md`、`ADAPTATION.md`（跨部門改造指引）、`CLAUDE-template.md`、`SMOKE-TEST.md`、本檔
 
 ### 2b. 生成 Skill 工具 stub（`~/.claude/skills/`）
@@ -169,6 +171,24 @@ version: 1.0.0
 **其餘 7 支刻意不建 stub**：`longform`、`visual-asset`、`visual-brief`、`headline-generator`、`etf-explainer`、`lint-vault`、`retrospective` 只走 Agent 工具（`subagent_type`）。所以使用者打 `/visual-asset` 不會有東西，這是預期行為，不是安裝失敗——請在 Step 8 一併告知。日後想讓某支也能用 `/名稱` 觸發，自己補一個帶 `disable-model-invocation: true` 的 stub 即可（stub 是個人層檔案，不進共享 repo）。
 
 **檢查點**：`ls ~/.claude/skills/ | wc -l` = 5（若使用者原本已有其他 skills 則為 5 + 原有數量）；且提醒使用者「Skill 清單要重開 session 才會重新載入」。
+
+### 2c. tutorial-step-image：建 symlink（不建 stub）
+
+`tutorial-step-image` 是整包 skill（版型、腳本、logo 都在資料夾裡），不寫 stub，直接讓 `~/.claude/skills/` 下的入口指到 repo 裡的資料夾：
+
+```bash
+# 若已有當初 zip 解壓的實體資料夾：先把快取字型搬進 repo 資料夾，再把舊資料夾移到垃圾桶
+if [ -d ~/.claude/skills/tutorial-step-image ] && [ ! -L ~/.claude/skills/tutorial-step-image ]; then
+  mv ~/.claude/skills/tutorial-step-image/assets/GenSenRounded2TW-B.otf ~/.claude/agents/tutorial-step-image/assets/ 2>/dev/null
+  mv ~/.claude/skills/tutorial-step-image ~/.Trash/tutorial-step-image-old
+fi
+ln -s ~/.claude/agents/tutorial-step-image ~/.claude/skills/tutorial-step-image
+pip3 install --user pillow playwright && python3 -m playwright install chromium
+```
+
+- 字型檔不在 repo 裡，第一次出圖時 `fetch_font.sh` 會自動下載並存回 `assets/`；下載失敗會退回思源黑體並告知使用者
+- `~/.claude/agents/` 會被遞迴掃描，所以 Agent 清單也會出現 `tutorial-step-image`，這是預期行為；呼叫一律走 Skill 工具
+- **檢查點**：`ls -l ~/.claude/skills/tutorial-step-image` 顯示箭頭指向 `~/.claude/agents/tutorial-step-image`；`ls ~/.claude/skills/ | wc -l` = 6（5 個 stub ＋ 這個 symlink；原本已有其他 skills 則加上原有數量）
 
 ---
 

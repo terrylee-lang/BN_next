@@ -50,7 +50,7 @@ ls ~/.claude/skills/
 
 **預期**
 
-- `~/.claude/skills/` 下有 5 個目錄（news-daily、draft-polish、social-post、article-checker、notion-orchestrator），每個內含 `SKILL.md`
+- `~/.claude/skills/` 下有 6 個項目：5 個 stub 目錄（news-daily、draft-polish、social-post、article-checker、notion-orchestrator），每個內含 `SKILL.md`；加上 `tutorial-step-image`，`ls -l` 顯示為指向 `~/.claude/agents/tutorial-step-image` 的 symlink（v3.5.0 起）
   （**只有這 5 支有 stub**；v3.4.0 之前裝的環境若還留著 `deep-analysis`、`tutorial-article` 兩個目錄，本體已移除，直接刪掉。`longform`、`visual-asset`、`visual-brief`、`headline-generator`、`etf-explainer`、`lint-vault`、`retrospective` 刻意沒有，打 `/名稱` 沒反應是預期行為，用自然語言或 Agent 工具觸發）
 - session 開頭注入的 skill 清單看得到 news-daily 等名稱
 - Skill 回報「會讀 `bwt-style-guide.md`」，並成功讀到內容（無 file not found）
@@ -58,6 +58,7 @@ ls ~/.claude/skills/
 **失敗怎麼修**
 
 - Skill 清單沒有這些名稱 → `~/.claude/skills/` 的 stub 沒建，重跑安裝指南 Step 2b
+- Skill 清單沒有 `tutorial-step-image` → symlink 沒建或指錯，重跑安裝指南 Step 2c
 - stub 存在但 Skill 讀不到本體 → 打開 `~/.claude/skills/news-daily/SKILL.md`，確認內文的 Read 路徑指向**你自己的** home 下 `.claude/agents/news-daily.md`（stub 內路徑是絕對路徑，複製別人的檔案會指到別人家）
 - 名稱正確但工具說不存在 → 重啟 session 讓清單重新載入；同一個工具不要重試第三次，改用 Agent 工具（`subagent_type: news-daily`）
 

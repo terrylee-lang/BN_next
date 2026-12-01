@@ -1,0 +1,24 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<!-- 分步模式範本（前後對照排版）。元素皆以絕對座標擺放，依截圖調整 left/top。
+     截圖區可用範圍：x 120–1800、y 260–990。 -->
+<style>:root{--bg:#FBD2AE;--accent:#EE7A2B}</style></head><body>
+<div class="card"></div>
+<div class="stitle">Step2〉步驟標題</div>
+<div class="ssub">補充說明一行</div>
+<img class="logo" src="logo.png">
+<img class="shot" src="before.png" style="left:330px;top:268px;height:700px">
+<img class="shot" src="after.png" style="left:1110px;top:268px;height:700px">
+<!-- 橘色粗箭頭（前後對照） -->
+<svg style="position:absolute;left:0;top:0" width="1920" height="1080">
+  <polygon points="900,570 1010,570 1010,535 1075,615 1010,695 1010,660 900,660" fill="#EE7A2B"/>
+  <!-- 紅色弧形箭頭範例（需要時取消註解並調整座標）
+  <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="6" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#E53935"/></marker></defs>
+  <path d="M700,400 Q850,250 1000,380" stroke="#E53935" stroke-width="6" fill="none" marker-end="url(#ah)"/> -->
+</svg>
+<div class="num" style="left:720px;top:770px">1</div>
+<div class="num" style="left:1580px;top:385px">2</div>
+<div class="hl" style="left:380px;top:560px"><span>說明文字放在截圖空白處</span></div>
+<div class="hl" style="left:1230px;top:470px"><span>可分兩行，</span><br><span>每行各自上底色</span></div>
+<!-- 黃色說明框範例
+<div class="note" style="left:1250px;top:300px;width:520px"><div class="warn">注意！</div>說明內容</div> -->
+</body></html>

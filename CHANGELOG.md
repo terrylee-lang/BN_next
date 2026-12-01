@@ -7,6 +7,33 @@
 
 ---
 
+## v3.5.0：2026-12-01
+
+**新增 `tutorial-step-image/`（教學步驟圖）完整 skill 包**
+
+源頭：Terry 要把所有 Skill 對齊到這個 repo。這支 2026-10-29 由同事提供完整包安裝在 `~/.claude/skills/`，一直沒進 repo（見 v3.2.13 源頭說明）；本版起改由 repo 維護，本機與 repo 只留一份。
+
+### ⚠️ 更新後要做的事（已安裝的同事）
+
+- `git pull` 後會多一個 `tutorial-step-image/` 資料夾。若你的 `~/.claude/skills/tutorial-step-image/` 是當初 zip 解壓的實體資料夾：先把裡面的 `assets/GenSenRounded2TW-B.otf` 搬到 `~/.claude/agents/tutorial-step-image/assets/`（省一次下載），再移除舊資料夾，改建 symlink（安裝指南 Step 2c 有現成指令）
+- 沒裝過的同事照安裝指南 Step 2c 建 symlink、裝 Python 依賴
+- `ls ~/.claude/skills/` 應為 6 個（5 個 stub ＋ tutorial-step-image symlink）；重開 session 讓 Skill 清單重新載入
+- `~/.claude/agents/` 會被遞迴掃描，Agent 清單也會出現 `tutorial-step-image`，這是預期行為；呼叫一律走 Skill 工具
+
+### 新增
+
+- `tutorial-step-image/`：`SKILL.md`、`templates/`（overview.html、step.html、base.css）、`scripts/`（render.py、prep_shot.py、fetch_font.sh）、`assets/logo.png`
+- 字型 `assets/GenSenRounded2TW-B.otf`（源泉圓體 Bold，15.8MB）不進 repo（`.gitignore`）：沒有快取時由 `fetch_font.sh` 從作者 GitHub 下載；`SKILL.md` 第二節新增一行，首次下載後存回 `assets/`
+
+### 交接文件
+
+- `README.md`：Skills 一覽加一列；前置需求加 Python 依賴
+- `bn-claude-code-init.md`：新增 Step 2c（建 symlink，不建 stub）；檔案清單補完整 skill 包
+- `CLAUDE-template.md`：Skill 工具名單與觸發表加 `tutorial-step-image`；`~/.claude/skills/` 目錄數 5 → 6
+- `SMOKE-TEST.md`：T2 預期項目數 5 → 6，補 symlink 檢查
+
+---
+
 ## v3.4.0：2026-11-23
 
 **`longform` 轉正，`deep-analysis` 與 `tutorial-article` 移除；規則對齊與譯名升級**
