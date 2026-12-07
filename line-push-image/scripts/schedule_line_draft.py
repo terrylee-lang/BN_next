@@ -345,9 +345,7 @@ async function scrapeRichMessages(page) {
   });
 }
 
-async function createBroadcastDraft(page, account, slot, richMessageId, existingDraftIds) {
-  const createUrl = `https://manager.line.biz/account/${account}/broadcast/create`;
-  await page.goto(createUrl, { timeout: 30000 });
+async function fillBroadcastScheduleAndAudience(page, slot) {
   await page.waitForSelector('input[name="radio"]', { state: "attached", timeout: 15000 });
 
   // Ensure 所有好友 (first recipientRange radio) is selected
@@ -399,9 +397,9 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
     },
     { dateVal: slot.scheduleDate, timeVal: slot.scheduleTime }
   );
+}
 
-  // Attach Rich Message
-  await page.click('button[aria-label="圖文訊息"]', { label: "add rich message block" });
+async function pickRichMessageAndSaveDraft(page, slot, richMessageId) {
   await page.waitForSelector('text="選擇圖文訊息"', { state: "visible", timeout: 10000 });
   await page.click('text="選擇圖文訊息"', { label: "open rich message picker" });
 
@@ -490,6 +488,16 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
 
   // Wait for save completion before navigating away
   await sleep(3200);
+}
+
+async function createBroadcastDraft(page, account, slot, richMessageId, existingDraftIds) {
+  const createUrl = `https://manager.line.biz/account/${account}/broadcast/create`;
+  await page.goto(createUrl, { timeout: 30000 });
+  await fillBroadcastScheduleAndAudience(page, slot);
+
+  // Attach Rich Message
+  await page.click('button[aria-label="圖文訊息"]', { label: "add rich message block" });
+  await pickRichMessageAndSaveDraft(page, slot, richMessageId);
 
   // Verify in 草稿 list and extract draftId & draftUrl (prefer newly created ID over pre-existing duplicates)
   const altDate = slot.scheduleDate.replace(/\//g, "-");
@@ -513,7 +521,91 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
       `Saved draft for ${slot.scheduleDate} ${slot.scheduleTime}, but could not verify it in 草稿 tab.`
     );
   }
-  return { draftId: match.id, draftUrl: match.url, draftText: match.text };
+  return {
+    draftId: match.id,
+    draftUrl: `https://manager.line.biz/account/${account}/broadcast/edit/${match.id}`,
+    draftText: match.text,
+  };
+}
+
+async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, targetDraftId) {
+  const editUrl = `https://manager.line.biz/account/${account}/broadcast/edit/${targetDraftId}`;
+  await page.goto(editUrl, { timeout: 30000 });
+  await fillBroadcastScheduleAndAudience(page, slot);
+
+  // Clear existing attached Rich Message if present
+  const clearBtnSel = await tagUniqueElement(
+    page,
+    `
+      const isVis = (el) => {
+        if (!el) return false;
+        const st = getComputedStyle(el);
+        return el.getClientRects().length > 0 && st.display !== "none" && st.visibility !== "hidden";
+      };
+      const closes = [...document.querySelectorAll("button.position-absolute.close")].filter(isVis);
+      return (
+        closes.find((b) => Boolean(b.querySelector(".la-times-square"))) ||
+        closes[0] ||
+        null
+      );
+    `,
+    null,
+    "data-ego-clear-rm"
+  );
+  if (clearBtnSel) {
+    // Use DOM click because a hover/preview overlay <div> intercepts coordinate clicks on .position-absolute.close
+    await page.evaluate((sel) => {
+      const btn = document.querySelector(sel);
+      if (btn) btn.click();
+    }, clearBtnSel);
+    await sleep(600);
+  }
+
+  // Ensure the Rich Message picker trigger is visible; if not, clear the block via toolbar .la-times and re-add
+  let pickerVisible = await page.evaluate(() => {
+    const els = [...document.querySelectorAll("a, button, span, div")];
+    return els.some(
+      (el) =>
+        (el.textContent || "").trim() === "選擇圖文訊息" &&
+        el.getClientRects().length > 0 &&
+        getComputedStyle(el).display !== "none"
+    );
+  });
+  if (!pickerVisible) {
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll("button")].find(
+        (b) => Boolean(b.querySelector(".la-times")) && b.getClientRects().length > 0
+      );
+      if (btn) btn.click();
+    });
+    await sleep(400);
+    await page.click('button[aria-label="圖文訊息"]', { label: "switch to rich message block" });
+  }
+
+  await pickRichMessageAndSaveDraft(page, slot, richMessageId);
+
+  // Verify updated draft in 草稿 list
+  const altDate = slot.scheduleDate.replace(/\//g, "-");
+  const titlePrefix = slot.title.slice(0, 12);
+  let match = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const drafts = await openDraftTabAndScrape(page, account);
+    match = drafts.find(
+      (d) =>
+        String(d.id) === String(targetDraftId) &&
+        (d.text.includes(slot.scheduleDate) || d.text.includes(altDate)) &&
+        d.text.includes(slot.scheduleTime) &&
+        d.text.includes(titlePrefix)
+    );
+    if (match) break;
+    await sleep(1500);
+  }
+  if (!match) {
+    throw new Error(
+      `Updated draft ${targetDraftId} for ${slot.scheduleDate} ${slot.scheduleTime}, but could not verify updated title in 草稿 tab.`
+    );
+  }
+  return { draftId: String(targetDraftId), draftUrl: editUrl, draftText: match.text };
 }
 
 (async () => {
@@ -537,42 +629,70 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
     return;
   }
 
-  const existingRichMessages = CONFIG.forceNewRm ? [] : await scrapeRichMessages(page);
+  const forceRm = Boolean(CONFIG.forceNewRm || CONFIG.updateExisting);
+  const existingRichMessages = forceRm ? [] : await scrapeRichMessages(page);
   const existingDrafts = await openDraftTabAndScrape(page, account);
   const results = [];
 
   for (const slot of CONFIG.slots) {
     const dup = findMatchingDraft(existingDrafts, slot.scheduleDate, slot.scheduleTime);
-    if (dup && !CONFIG.forceNewDraft) {
-      results.push({
-        filename: slot.filename,
-        scheduleDate: slot.scheduleDate,
-        scheduleTime: slot.scheduleTime,
-        status: "SKIPPED_DUPLICATE",
-        richMessageId: null,
-        richMessageReused: false,
-        draftId: dup.id,
-        draftUrl: dup.url,
-        replacedDraftId: null,
-      });
-      continue;
+    const rmMatch = !forceRm
+      ? existingRichMessages.find(
+          (rm) =>
+            rm.text.includes(slot.title.slice(0, 14)) &&
+            rm.text.includes(slot.labelB.slice(0, 14)) &&
+            rm.text.includes(slot.labelC.slice(0, 14))
+        )
+      : null;
+
+    if (dup) {
+      if (!CONFIG.updateExisting && !CONFIG.forceNewDraft && !CONFIG.forceNewRm && rmMatch) {
+        results.push({
+          filename: slot.filename,
+          scheduleDate: slot.scheduleDate,
+          scheduleTime: slot.scheduleTime,
+          status: "SKIPPED_DUPLICATE",
+          richMessageId: rmMatch.id,
+          richMessageReused: true,
+          draftId: dup.id,
+          draftUrl: `https://manager.line.biz/account/${account}/broadcast/edit/${dup.id}`,
+          replacedDraftId: null,
+        });
+        continue;
+      }
+
+      if (!CONFIG.forceNewDraft) {
+        const richMessageId = await createRichMessage(page, account, slot);
+        const { draftId, draftUrl, draftText } = await updateBroadcastDraftInPlace(
+          page,
+          account,
+          slot,
+          richMessageId,
+          dup.id
+        );
+        const idx = existingDrafts.findIndex((d) => String(d.id) === String(dup.id));
+        if (idx !== -1) existingDrafts[idx].text = draftText || existingDrafts[idx].text;
+        results.push({
+          filename: slot.filename,
+          scheduleDate: slot.scheduleDate,
+          scheduleTime: slot.scheduleTime,
+          status: "UPDATED_DRAFT",
+          richMessageId,
+          richMessageReused: false,
+          draftId,
+          draftUrl,
+          replacedDraftId: null,
+        });
+        continue;
+      }
     }
 
     let richMessageId = null;
     let richMessageReused = false;
-    if (!CONFIG.forceNewRm) {
-      const rmMatch = existingRichMessages.find(
-        (rm) =>
-          rm.text.includes(slot.title.slice(0, 14)) &&
-          rm.text.includes(slot.labelB.slice(0, 14)) &&
-          rm.text.includes(slot.labelC.slice(0, 14))
-      );
-      if (rmMatch) {
-        richMessageId = rmMatch.id;
-        richMessageReused = true;
-      }
-    }
-    if (!richMessageId) {
+    if (rmMatch) {
+      richMessageId = rmMatch.id;
+      richMessageReused = true;
+    } else {
       richMessageId = await createRichMessage(page, account, slot);
     }
 
@@ -599,29 +719,11 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
   }
 
   // Final landing page before handOff:
-  // Single slot -> land directly on saved draft page; Batch -> stay on 草稿 list page.
+  // Single slot -> land directly on /broadcast/edit/<draftId>; Batch -> stay on 草稿 list page.
   if (CONFIG.slots.length === 1 && results[0] && results[0].draftId) {
-    if (results[0].draftUrl) {
-      await page.goto(results[0].draftUrl, { timeout: 30000 });
-      await sleep(800);
-    } else {
-      await openDraftTabAndScrape(page, account);
-      const openSel = await tagUniqueElement(
-        page,
-        `
-          const id = String(payload);
-          return [...document.querySelectorAll("a")].find(
-            (a) => (a.textContent || "").trim() === id && a.getClientRects().length > 0
-          ) || null;
-        `,
-        results[0].draftId,
-        "data-ego-open-draft"
-      );
-      if (openSel) {
-        await page.click(openSel, { label: "open saved draft" });
-        await sleep(1000);
-      }
-    }
+    const editUrl = `https://manager.line.biz/account/${account}/broadcast/edit/${results[0].draftId}`;
+    await page.goto(editUrl, { timeout: 30000 });
+    await sleep(800);
   } else {
     await openDraftTabAndScrape(page, account);
   }
@@ -646,6 +748,7 @@ def build_config(
     space_id: int | None,
     force_new_rm: bool = False,
     force_new_draft: bool = False,
+    update_existing: bool = False,
 ) -> dict:
     with open(jobs_path, "r", encoding="utf-8") as f:
         jobs = json.load(f)
@@ -738,6 +841,7 @@ def build_config(
         "spaceName": space_name,
         "forceNewRm": force_new_rm,
         "forceNewDraft": force_new_draft,
+        "updateExisting": update_existing,
         "slots": slots_payload,
     }
 
@@ -758,7 +862,12 @@ def main() -> None:
     parser.add_argument(
         "--force-new-draft",
         action="store_true",
-        help="Create a new Broadcast Draft even if another draft already exists for the same schedule time.",
+        help="Create a new Broadcast Draft instead of updating an existing draft at the same schedule time.",
+    )
+    parser.add_argument(
+        "--update-existing",
+        action="store_true",
+        help="Upload a new Rich Message (new JPG) and update the existing Broadcast Draft in place.",
     )
     parser.add_argument(
         "--dry-run",
@@ -775,6 +884,7 @@ def main() -> None:
             args.space_id,
             args.force_new_rm,
             args.force_new_draft,
+            args.update_existing,
         )
     except Exception as exc:
         print(f"VALIDATION_ERROR:\n{exc}", file=sys.stderr)

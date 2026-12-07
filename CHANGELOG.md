@@ -7,6 +7,26 @@
 
 ---
 
+## v3.6.2：2026-12-07
+
+**`line-push-image/` 支援換稿／重做時「就地更新既有群發草稿」（`UPDATED_DRAFT`）與單篇直達草稿編輯頁**
+
+源頭：實務上同日若臨時換文章或調整圖卡重新出圖，重跑後台排程不應多生重複草稿造成混淆；本版將「就地進入既有草稿抽換新版圖文訊息」補為預設重做路徑。
+
+### 變更（`line-push-image/`）
+
+- `scripts/schedule_line_draft.py`：
+  - 新增 `updateBroadcastDraftInPlace()`：當同一排程時間已有群發草稿、且換稿或指定 `--update-existing` 時，自動上傳新版圖文訊息並導向 `/broadcast/edit/<draftId>` 清除舊圖文區塊、抽換新版後按「儲存草稿」（回報 `UPDATED_DRAFT`），不產生重複草稿
+  - 單篇執行結束後統一直接導向 `/broadcast/edit/<draftId>`（可直接核對圖卡與時間並按「預約傳送」）再 `handOff()`
+  - 保留 `--force-new-draft` 供明確需保留舊草稿時使用
+- `SKILL.md`：更新 Phase 2 Step 2 說明就地更新（`UPDATED_DRAFT`）、`--update-existing` 與單篇直達編輯頁行為
+
+### 交接文件同步
+
+- `README.md`：版本紀錄更新至 v3.6.2
+
+---
+
 ## v3.6.1：2026-12-07
 
 **`line-push-image/` 升級為「做圖＋LINE 後台草稿排程」二階段雙關卡流程**
