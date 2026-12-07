@@ -7,6 +7,39 @@
 
 ---
 
+## v3.6.0：2026-12-07
+
+**新增 `line-push-image/`（LINE 推播三格圖）完整 skill 包**
+
+源頭：將日常 LINE 官方帳號三格推播圖製作流程標準化並併入共用 repo，支援平常日「編輯台工單」、假日「假日LINE」批次與手動貼表三種模式，並套用 6px 黑色十字分割線、34px 眉標層級、6 段平滑漸層、鎖定字級不縮字（A1 47px／A2-A3 40px）與斷行去逗號留驚嘆號檢查。
+
+### ⚠️ 更新後要做的事（已安裝的同事）
+
+- 拉取最新 repo 並建 symlink：
+  ```bash
+  git -C ~/.claude/agents pull
+  ln -s ~/.claude/agents/line-push-image ~/.claude/skills/line-push-image
+  ```
+- 若先前尚未裝過 `tutorial-step-image` 的 Python 依賴，補裝一次：`pip3 install --user pillow playwright && python3 -m playwright install chromium`
+- **Notion 權限說明**：走 claude.ai Notion 連接器（OAuth）的同事，只要公司帳號原本看得到「編輯台工單／假日 LINE」即可直接讀取；若改用自建 internal integration token，須將你的 integration 加入「編輯台工單」Connections，或改直接貼上 3 則新聞表格（手動貼表模式免接 Notion）
+- `ls ~/.claude/skills/` 應為 7 個（5 個 stub ＋ 2 個整包 symlink）；重開 session 讓 Skill 清單重新載入
+- `~/.claude/agents/` 會被遞迴掃描，Agent 清單也會出現 `line-push-image`，這是預期行為；呼叫一律走 Skill 工具
+
+### 新增
+
+- `line-push-image/`：`SKILL.md`、`templates/line_push.html`、`scripts/`（`fetch_images.py`、`render.py`、`fetch_font.sh`）、`assets/.keep`
+- 字型 `assets/NotoSansTC-Bold.otf`（5.6MB）不進 repo（`.gitignore`）：沒有快取時由 `fetch_font.sh` 下載並存回 `assets/`
+
+### 規範與交接文件
+
+- `bwt-visual-checklist.md`：補上與 `tutorial-step-image`／`line-push-image` 的分流邊界，明確兩者不適用 iframe／16:9 的無陰影／無漸層禁令
+- `README.md`：Skills 一覽與前置需求補 `line-push-image/`；版本紀錄補 v3.6.0
+- `bn-claude-code-init.md`：Step 2a 完整 skill 包補 `line-push-image/`；Step 2c 擴充為兩支整包 skill 建 symlink，檢查點數 6 → 7
+- `CLAUDE-template.md`：Skill 工具名單與觸發表加 `line-push-image`；`~/.claude/skills/` 目錄數 6 → 7
+- `SMOKE-TEST.md`：T2 預期項目數 6 → 7，補 `line-push-image` symlink 檢查
+
+---
+
 ## v3.5.0：2026-12-01
 
 **新增 `tutorial-step-image/`（教學步驟圖）完整 skill 包**

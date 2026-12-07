@@ -38,10 +38,10 @@
 
 同樣住在 `~/.claude/agents/` 的檔案，呼叫機制分兩種，**用錯會直接報錯**（歷史上錯過 17 次）：
 
-- **Skill 工具可呼叫**（`~/.claude/skills/<名稱>/SKILL.md` 有對應 stub 的才會出現在 Skill 清單）：news-daily、draft-polish、social-post、article-checker、tutorial-step-image（整包 skill，`~/.claude/skills/tutorial-step-image` 是指向 `~/.claude/agents/tutorial-step-image/` 的 symlink；Agent 清單也會出現同名項目，一律走 Skill 工具）
+- **Skill 工具可呼叫**（`~/.claude/skills/<名稱>/SKILL.md` 有對應 stub 的才會出現在 Skill 清單）：news-daily、draft-polish、social-post、article-checker、tutorial-step-image、line-push-image（後兩者為整包 skill，`~/.claude/skills/<名稱>` 是指向 `~/.claude/agents/<名稱>/` 的 symlink；Agent 清單也會出現同名項目，一律走 Skill 工具）
 - **只能走 Agent 工具（`subagent_type`）**：notion-orchestrator、longform、visual-asset、visual-brief、headline-generator、etf-explainer、lint-vault、retrospective
   - 其中只有 `notion-orchestrator` 在 `~/.claude/skills/` 有 stub（帶 `disable-model-invocation: true`：**使用者**可用 `/notion-orchestrator` 觸發，**Claude 自己**要主動呼叫則走 Agent 工具）。其餘幾支**沒有 stub**，打 `/名稱` 不會有東西，用自然語言觸發即可（「幫我寫長文」、「幫我做配件」、「幫我想標題」）
-  - 所以 `ls ~/.claude/skills/` 應該是 6 個：上面 Skill 工具那 4 支 stub ＋ notion-orchestrator stub ＋ tutorial-step-image symlink。想讓某支 Agent-only 的也能用 `/名稱`，自己補一個帶 `disable-model-invocation: true` 的 stub（個人層檔案，不進共享 repo）
+  - 所以 `ls ~/.claude/skills/` 應該是 7 個：上面 Skill 工具那 4 支 stub ＋ notion-orchestrator stub ＋ 2 個整包 symlink（tutorial-step-image、line-push-image）。想讓某支 Agent-only 的也能用 `/名稱`，自己補一個帶 `disable-model-invocation: true` 的 stub（個人層檔案，不進共享 repo）
 - **主對話 `Read` 後執行（不是 Skill 也不是 Agent）**：explain-menu。流程中要等使用者勾選，不能派背景子代理；檔案刻意不加 frontmatter，所以不會出現在任何工具清單
 - 一律**以 session 開頭注入的可用清單為準**；工具不可用即改走另一機制或替代路徑（如 Bash `rg` 代替 Grep），同一工具不重試第三次
 
@@ -62,6 +62,7 @@
 | `etf-explainer` | 貼 ETF 代號或公開說明書，說「幫我寫 00XXX 懶人包」、「幫我寫 ETF 流量文」（9 個 H2 + Q&A，3,500-4,500 字） |
 | `visual-asset` | 說「幫我做配件」、「做張圖表」、「做個 tracker」、「做主視覺」、「做封面圖」、「做 16:9 圖卡」——動手前先判斷產品類型 |
 | `tutorial-step-image` | 貼 App／網頁操作截圖，說「做步驟圖」、「做成教學圖」、「教學配圖」、「幫我把截圖排成步驟」。素材是操作截圖才走這支；文章封面、社群分享圖仍走 visual-asset |
+| `line-push-image` | 說「做 LINE 推播圖」、「產 LINE 圖」、「做今天的 LINE 圖」、「做中午／1200／1800／2100 的 LINE 圖」、「做假日 LINE 圖」，或貼上 3 則新聞標題與網址表格。支援平常日「編輯台工單」、假日「假日LINE」與手動貼表三模式 |
 
 ### 工具型 Skills
 

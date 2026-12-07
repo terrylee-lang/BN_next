@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<style>
+  @font-face {
+    font-family: "NotoSansTC-Bold";
+    src: url("file://__FONT_PATH__") format("opentype");
+    font-weight: 700;
+    font-style: normal;
+    font-display: block;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  html, body {
+    width: 1040px;
+    height: 1040px;
+    background: #000000;
+    overflow: hidden;
+    font-family: "NotoSansTC-Bold", "PingFang TC", "Heiti TC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    position: relative;
+    width: 1040px;
+    height: 1040px;
+    background: #000000;
+    overflow: hidden;
+  }
+  .cell {
+    position: absolute;
+    overflow: hidden;
+    background: #000000;
+  }
+  .cell-a1 {
+    top: 0;
+    left: 0;
+    width: 1040px;
+    height: 517px;
+  }
+  .cell-a2 {
+    top: 523px;
+    left: 0;
+    width: 517px;
+    height: 517px;
+  }
+  .cell-a3 {
+    top: 523px;
+    left: 523px;
+    width: 517px;
+    height: 517px;
+  }
+  .cell img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .scrim {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    background: linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.90) 0%,
+      rgba(0, 0, 0, 0.72) 26%,
+      rgba(0, 0, 0, 0.42) 52%,
+      rgba(0, 0, 0, 0.16) 74%,
+      rgba(0, 0, 0, 0.04) 90%,
+      rgba(0, 0, 0, 0.00) 100%
+    );
+    pointer-events: none;
+    z-index: 10;
+  }
+  .cell-a1 .scrim {
+    height: 240px;
+  }
+  .cell-a2 .scrim,
+  .cell-a3 .scrim {
+    height: 235px;
+  }
+  .badge {
+    position: absolute;
+    top: 32px;
+    left: 0;
+    height: 56px;
+    display: inline-flex;
+    align-items: stretch;
+    z-index: 20;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .badge-bar {
+    width: 10px;
+    background: __BADGE_COLOR__;
+  }
+  .badge-text {
+    background: rgba(12, 12, 14, 0.86);
+    backdrop-filter: blur(8px);
+    color: #FFFFFF;
+    font-size: 34px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 0 22px 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+  .headline {
+    position: absolute;
+    z-index: 20;
+    color: #FFFFFF;
+    text-align: center;
+    font-weight: 700;
+    line-height: 1.26;
+    letter-spacing: 0.01em;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75), 0 6px 20px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .cell-a1 .headline {
+    bottom: 26px;
+    left: 32px;
+    width: 976px;
+    font-size: 47px;
+  }
+  .cell-a2 .headline,
+  .cell-a3 .headline {
+    bottom: 28px;
+    left: 22px;
+    width: 473px;
+    font-size: 40px;
+  }
+  .headline .line {
+    white-space: nowrap;
+    display: block;
+  }
+</style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="cell cell-a1" data-cell="a1" data-maxwidth="976" data-fontsize="47">
+      <img src="__IMG_A1__" style="__STYLE_A1__" />
+      <div class="scrim"></div>
+      <div class="badge">
+        <div class="badge-bar"></div>
+        <div class="badge-text">__BADGE__</div>
+      </div>
+      <div class="headline">
+        <div class="line">__A1_L1__</div>
+        <div class="line">__A1_L2__</div>
+      </div>
+    </div>
+
+    <div class="cell cell-a2" data-cell="a2" data-maxwidth="473" data-fontsize="40">
+      <img src="__IMG_A2__" style="__STYLE_A2__" />
+      <div class="scrim"></div>
+      <div class="headline">
+        <div class="line">__A2_L1__</div>
+        <div class="line">__A2_L2__</div>
+      </div>
+    </div>
+
+    <div class="cell cell-a3" data-cell="a3" data-maxwidth="473" data-fontsize="40">
+      <img src="__IMG_A3__" style="__STYLE_A3__" />
+      <div class="scrim"></div>
+      <div class="headline">
+        <div class="line">__A3_L1__</div>
+        <div class="line">__A3_L2__</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

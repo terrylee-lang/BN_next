@@ -16,6 +16,8 @@
 
 跨 skill 情境（例如 social-post 要產配件）也適用本檔的禁用詞與 spot-check 規則。
 
+> **分流邊界（不套用本檔禁令）**：App／網頁操作截圖步驟圖走 `tutorial-step-image`、LINE 三格推播圖走 `line-push-image`。兩者皆有各自的品牌專屬版型與檢核腳本，**不適用**本檔對 iframe／16:9 圖卡的「禁用 box-shadow／gradient」限制。
+
 ---
 
 ## 一、設計優先序（最高原則）
