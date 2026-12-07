@@ -7,6 +7,34 @@
 
 ---
 
+## v3.6.1：2026-12-07
+
+**`line-push-image/` 升級為「做圖＋LINE 後台草稿排程」二階段雙關卡流程**
+
+源頭：完成 LINE 官方帳號後台實測後，將 `ego-browser` 草稿排程、網址 UTM 正規化、視覺 QA 聯絡表、全行像素寬度遙測與 Notion 雙打勾狀態管理整併進共用 Skill 與腳本。
+
+### ⚠️ 更新後要做的事（已安裝的同事）
+
+- 拉取最新 repo：`git -C ~/.claude/agents pull`
+- 若需使用 Phase 2（LINE 後台自動建圖文訊息與群發草稿），請確認本機已安裝 `ego-browser`（Ego Lite）並已在瀏覽器登入公司 LINE 官方帳號後台；只產圖者免裝
+- Notion「編輯台工單」與「假日LINE」每個時段支援雙打勾：`- [ ] HHMM` 留給人類按預約傳送後勾選，`- [ ] LINE 後台草稿已備妥（AI）` 由 AI 於草稿建立並驗證後打勾
+
+### 變更（`line-push-image/`）
+
+- 新增 `scripts/line_utils.py`：統一清理 Notion 網址轉義（`\_`）、強制補齊 `bnext.com.tw` LINE UTM 參數、保護 LINE 100 字動作標籤／標題上限、正規化排程日期與時間
+- 新增 `scripts/schedule_line_draft.py`：打包成單一 `ego-browser` 腳本，依同一份 `jobs.json` 依序完成登入檢查、防重複掃描、建立圖文訊息（自動套用 `A1｜原標`／`A2｜原標`／`A3｜原標`）、建立群發**草稿**（強制只點「儲存草稿」，程式碼不含最終傳送按鈕）並自動導向草稿頁 `handOff()`
+- 更新 `scripts/fetch_images.py`：整合 URL／UTM 正規化，下載圖片時自動偵測低解析度（`< 800px`）與白底／高亮度圖表（`>= 35%` 亮區）並印出裁切提示
+- 更新 `scripts/render.py`：HTML 中繼檔預設走系統暫存目錄不再遺留 `_html`、每次渲染印出 6 行實測像素寬度、新增 `--qa-dir` 產出 1 張 QA 聯絡表（3 張未裁切原圖＋1040×1040 成品）
+- 更新 `SKILL.md`：補齊單篇／假日批次 2-Phase 2-Gate 標準步驟與 Notion 雙打勾分工規則
+
+### 交接文件同步
+
+- `README.md`：前置需求補 `ego-browser（Ego Lite）` 選配列，更新 `line-push-image/` 說明與版本紀錄至 v3.6.1
+- `bn-claude-code-init.md`：Step 0 與 Step 2c 補 `ego-browser` 選配說明
+- `CLAUDE-template.md`：更新 `line-push-image` 觸發說明含後台排草稿流程
+
+---
+
 ## v3.6.0：2026-12-07
 
 **新增 `line-push-image/`（LINE 推播三格圖）完整 skill 包**

@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from PIL import Image
 
+from line_utils import normalize_line_url
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -42,12 +44,28 @@ def extract_og_image(page_html: str) -> str:
     raise ValueError("No og:image meta tag found")
 
 
-def save_as_jpeg(raw_bytes: bytes, out_path: str) -> tuple[int, int]:
+def analyze_image_hints(im: Image.Image) -> list[str]:
+    hints: list[str] = []
+    w, h = im.size
+    if w < 800:
+        hints.append(f"low-res {w}x{h} -> consider --in-article")
+    thumb = im.convert("RGB").resize((100, 100))
+    pixels = list(thumb.getdata())
+    bright_count = sum(
+        1 for r, g, b in pixels if (0.299 * r + 0.587 * g + 0.114 * b) > 215
+    )
+    if pixels and (bright_count / len(pixels)) >= 0.35:
+        hints.append("light/infographic -> check crop (try object_position or --in-article)")
+    return hints
+
+
+def save_as_jpeg(raw_bytes: bytes, out_path: str) -> tuple[int, int, list[str]]:
     with Image.open(io.BytesIO(raw_bytes)) as im:
         rgb = im.convert("RGB")
         w, h = rgb.size
+        hints = analyze_image_hints(rgb)
         rgb.save(out_path, format="JPEG", quality=95)
-    return w, h
+    return w, h, hints
 
 
 def fetch_from_jobs(jobs_path: str, out_dir: str, force: bool = False) -> None:
@@ -62,7 +80,7 @@ def fetch_from_jobs(jobs_path: str, out_dir: str, force: bool = False) -> None:
             aid = str(cell["id"])
             url = cell.get("url")
             if aid not in seen and url:
-                seen[aid] = url
+                seen[aid] = normalize_line_url(url)
 
     for aid, url in seen.items():
         out_path = os.path.join(out_dir, f"{aid}.jpg")
@@ -72,13 +90,15 @@ def fetch_from_jobs(jobs_path: str, out_dir: str, force: bool = False) -> None:
         page_html = fetch_bytes(url).decode("utf-8", errors="replace")
         og_url = extract_og_image(page_html)
         img_bytes = fetch_bytes(og_url)
-        w, h = save_as_jpeg(img_bytes, out_path)
-        print(f"[ok] {aid}: {w}x{h} -> {out_path} ({og_url})")
+        w, h, hints = save_as_jpeg(img_bytes, out_path)
+        hint_str = f" [hint: {'; '.join(hints)}]" if hints else ""
+        print(f"[ok] {aid}: {w}x{h} -> {out_path} ({og_url}){hint_str}")
 
 
 def fetch_in_article(article_url: str, out_dir: str) -> None:
     os.makedirs(out_dir, exist_ok=True)
-    page_html = fetch_bytes(article_url).decode("utf-8", errors="replace")
+    normalized_url = normalize_line_url(article_url)
+    page_html = fetch_bytes(normalized_url).decode("utf-8", errors="replace")
 
     by_base: dict[str, tuple[int, str]] = {}
     for m in ALBUM_PATTERN.finditer(page_html):
@@ -97,8 +117,9 @@ def fetch_in_article(article_url: str, out_dir: str) -> None:
         out_path = os.path.join(out_dir, f"cand_{idx}.jpg")
         try:
             img_bytes = fetch_bytes(u)
-            w, h = save_as_jpeg(img_bytes, out_path)
-            print(f"[{idx}] {w}x{h} -> {out_path} ({u})")
+            w, h, hints = save_as_jpeg(img_bytes, out_path)
+            hint_str = f" [hint: {'; '.join(hints)}]" if hints else ""
+            print(f"[{idx}] {w}x{h} -> {out_path} ({u}){hint_str}")
         except Exception as exc:
             print(f"[{idx}] ERR {u}: {exc}")
 

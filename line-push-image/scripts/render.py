@@ -4,7 +4,9 @@ import json
 import math
 import os
 import sys
+import tempfile
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
@@ -43,11 +45,14 @@ def validate_pre(jobs: list[dict], img_dir: Path) -> list[str]:
     return errors
 
 
+def resolve_img_path(cell: dict, img_dir: Path) -> Path:
+    img_name = cell.get("image") or f"{cell['id']}.jpg"
+    return Path(img_name) if os.path.isabs(img_name) else img_dir / img_name
+
+
 def build_html(template_str: str, slot: dict, img_dir: Path) -> str:
     def img_uri(cell: dict) -> str:
-        img_name = cell.get("image") or f"{cell['id']}.jpg"
-        p = Path(img_name) if os.path.isabs(img_name) else img_dir / img_name
-        return "file://" + str(p.resolve())
+        return "file://" + str(resolve_img_path(cell, img_dir).resolve())
 
     def img_style(cell: dict) -> str:
         if cell.get("style"):
@@ -82,7 +87,7 @@ def build_html(template_str: str, slot: dict, img_dir: Path) -> str:
     return out
 
 
-def measure_overflows(page, fname: str) -> list[str]:
+def measure_overflows(page, fname: str) -> tuple[list[dict], list[str]]:
     rows = page.evaluate(
         """() => {
             const out = [];
@@ -113,7 +118,55 @@ def measure_overflows(page, fname: str) -> list[str]:
                 f'OVERFLOW: {fname} {r["cell"]} L{r["lineNum"]} "{r["text"]}" '
                 f'is {r["width"]:.1f}px > {r["maxWidth"]:.0f}px (+{diff:.1f}px, trim ~{trim_chars} chars)'
             )
-    return errs
+    return rows, errs
+
+
+def format_width_summary(rows: list[dict]) -> str:
+    by_cell: dict[str, list[str]] = {"a1": [], "a2": [], "a3": []}
+    for r in rows:
+        cell_name = r["cell"]
+        by_cell.setdefault(cell_name, []).append(
+            f'L{r["lineNum"]}:{r["width"]:.0f}/{r["maxWidth"]:.0f}'
+        )
+    parts = [f"{c}[{', '.join(by_cell[c])}]" for c in ("a1", "a2", "a3") if by_cell.get(c)]
+    return "  widths: " + " ".join(parts)
+
+
+def build_qa_sheet(slot: dict, img_dir: Path, rendered_path: Path, qa_dir: Path) -> Path:
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    qa_path = qa_dir / f"{Path(slot['filename']).stem}_qa.jpg"
+    canvas = Image.new("RGB", (1040, 1310), (17, 17, 17))
+    draw = ImageDraw.Draw(canvas)
+    try:
+        label_font = ImageFont.truetype(str(FONT_PATH), 17)
+    except Exception:
+        label_font = ImageFont.load_default()
+
+    col_w = 340
+    box_h = 220
+    gap = 10
+    for i, cell_key in enumerate(("a1", "a2", "a3")):
+        cell = slot[cell_key]
+        x0 = i * (col_w + gap)
+        pos = cell.get("object_position", "50% 35%")
+        label = f"{cell_key.upper()} raw (pos: {pos})"
+        draw.text((x0 + 8, 10), label, fill=(240, 240, 240), font=label_font)
+
+        src_path = resolve_img_path(cell, img_dir)
+        with Image.open(src_path) as raw_im:
+            rgb = raw_im.convert("RGB")
+            rgb.thumbnail((col_w, box_h), Image.Resampling.LANCZOS)
+            rw, rh = rgb.size
+            paste_x = x0 + (col_w - rw) // 2
+            paste_y = 40 + (box_h - rh) // 2
+            draw.rectangle([x0, 40, x0 + col_w - 1, 40 + box_h - 1], fill=(28, 28, 28))
+            canvas.paste(rgb, (paste_x, paste_y))
+
+    with Image.open(rendered_path) as out_im:
+        canvas.paste(out_im.convert("RGB"), (0, 270))
+
+    canvas.save(qa_path, format="JPEG", quality=88)
+    return qa_path
 
 
 def main() -> None:
@@ -121,6 +174,8 @@ def main() -> None:
     parser.add_argument("--jobs", required=True, help="Path to jobs JSON file.")
     parser.add_argument("--img-dir", required=True, help="Directory containing <id>.jpg files.")
     parser.add_argument("--out-dir", required=True, help="Output directory for rendered JPGs.")
+    parser.add_argument("--work-dir", help="Optional directory for intermediate HTML files (defaults to temp dir).")
+    parser.add_argument("--qa-dir", help="Optional directory to save 1-image QA contact sheets.")
     parser.add_argument("--allow-overflow-preview", action="store_true", help="Keep outputs and exit 0 on lint/overflow.")
     args = parser.parse_args()
 
@@ -136,9 +191,8 @@ def main() -> None:
 
     img_dir = Path(args.img_dir)
     out_dir = Path(args.out_dir)
-    html_dir = out_dir / "_html"
     out_dir.mkdir(parents=True, exist_ok=True)
-    html_dir.mkdir(parents=True, exist_ok=True)
+    qa_dir = Path(args.qa_dir) if args.qa_dir else None
 
     pre_errors = validate_pre(jobs, img_dir)
     if pre_errors and not args.allow_overflow_preview:
@@ -150,33 +204,50 @@ def main() -> None:
     all_errors = list(pre_errors)
     rendered_files: list[Path] = []
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": 1040, "height": 1040}, device_scale_factor=1)
-        for idx, slot in enumerate(jobs, 1):
-            fname = slot["filename"]
-            html_path = html_dir / f"slot_{idx}.html"
-            html_path.write_text(build_html(template_str, slot, img_dir), encoding="utf-8")
+    temp_ctx = None
+    if args.work_dir:
+        html_dir = Path(args.work_dir)
+        html_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        temp_ctx = tempfile.TemporaryDirectory(prefix="line_push_html_")
+        html_dir = Path(temp_ctx.name)
 
-            page.goto("file://" + str(html_path.resolve()), wait_until="networkidle")
-            page.evaluate("() => document.fonts.ready")
-            font_loaded = page.evaluate('() => document.fonts.check("700 47px NotoSansTC-Bold")')
-            if not font_loaded:
-                all_errors.append(f"FONT_LOAD_FAILED: {fname} NotoSansTC-Bold did not load")
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1040, "height": 1040}, device_scale_factor=1)
+            for idx, slot in enumerate(jobs, 1):
+                fname = slot["filename"]
+                html_path = html_dir / f"slot_{idx}.html"
+                html_path.write_text(build_html(template_str, slot, img_dir), encoding="utf-8")
 
-            overflows = measure_overflows(page, fname)
-            all_errors.extend(overflows)
+                page.goto("file://" + str(html_path.resolve()), wait_until="networkidle")
+                page.evaluate("() => document.fonts.ready")
+                font_loaded = page.evaluate('() => document.fonts.check("700 47px NotoSansTC-Bold")')
+                if not font_loaded:
+                    all_errors.append(f"FONT_LOAD_FAILED: {fname} NotoSansTC-Bold did not load")
 
-            out_path = out_dir / fname
-            page.screenshot(path=str(out_path), type="jpeg", quality=92)
-            rendered_files.append(out_path)
-            size_bytes = out_path.stat().st_size
-            if size_bytes >= MAX_BYTES:
-                all_errors.append(f"SIZE_EXCEEDED: {fname} is {size_bytes} bytes (>= 1 MB)")
+                rows, overflows = measure_overflows(page, fname)
+                all_errors.extend(overflows)
 
-            status = "OK" if not overflows and font_loaded else f"{len(overflows)} OVERFLOW(S)"
-            print(f"Rendered {fname} | font_loaded={font_loaded} | {size_bytes / 1024:.1f} KB | {status}")
-        browser.close()
+                out_path = out_dir / fname
+                page.screenshot(path=str(out_path), type="jpeg", quality=92)
+                rendered_files.append(out_path)
+                size_bytes = out_path.stat().st_size
+                if size_bytes >= MAX_BYTES:
+                    all_errors.append(f"SIZE_EXCEEDED: {fname} is {size_bytes} bytes (>= 1 MB)")
+
+                status = "OK" if not overflows and font_loaded else f"{len(overflows)} OVERFLOW(S)"
+                print(f"Rendered {fname} | font_loaded={font_loaded} | {size_bytes / 1024:.1f} KB | {status}")
+                print(format_width_summary(rows))
+
+                if qa_dir and ((not overflows and font_loaded) or args.allow_overflow_preview):
+                    qa_path = build_qa_sheet(slot, img_dir, out_path, qa_dir)
+                    print(f"  qa_sheet: {qa_path}")
+            browser.close()
+    finally:
+        if temp_ctx is not None:
+            temp_ctx.cleanup()
 
     if all_errors and not args.allow_overflow_preview:
         for e in all_errors:

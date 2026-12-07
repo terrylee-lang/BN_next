@@ -1,6 +1,6 @@
 ---
 name: line-push-image
-description: 《數位時代》LINE 推播三格圖製作 Skill。當使用者說「做 LINE 推播圖」「產 LINE 圖」「做今天的 LINE 圖」「做中午／1200／1800／2100 的 LINE 圖」「做假日 LINE 圖」「做週末 LINE 圖」「幫我把這張表格做成 LINE 推播圖」，或貼上 Notion「編輯台工單」「假日LINE」頁面或 3 則新聞標題與網址表格時使用。支援平常日單檔／指定時段、假日批次與手動貼表三種模式，依對稱版型自動抓新聞主圖、鎖定字級並執行斷行標點與寬度檢查，輸出 1040×1040 JPG 至桌面。
+description: 《數位時代》LINE 推播三格圖製作與後台草稿排程 Skill。當使用者說「做 LINE 推播圖」「產 LINE 圖」「做今天的 LINE 圖」「做中午／1200／1800／2100 的 LINE 圖」「做假日 LINE 圖」「做週末 LINE 圖」「幫我把這張表格做成 LINE 推播圖」，或貼上 Notion「編輯台工單」「假日LINE」頁面或 3 則新聞標題與網址表格時使用。支援平常日單檔／指定時段、假日批次與手動貼表三種模式：Phase 1 依對稱版型自動抓主圖、鎖定字級、斷行標點與寬度檢查並輸出 1040×1040 JPG 至桌面；Phase 2 透過 ego-browser 在 LINE OA 後台建立圖文訊息與群發草稿（絕不按傳送），並回寫 Notion 的 AI 備妥方塊。
 ---
 
 # LINE 推播圖（line-push-image）
@@ -13,17 +13,21 @@ description: 《數位時代》LINE 推播三格圖製作 Skill。當使用者�
 - **Notion 頁面**：**編輯台工單**，團隊預設 ID `24169f17-0dad-80d9-99bb-f398dec70614`（頁面標題會每天改為 `M/D編輯台工單`，但 ID 不變；使用 `mcp__claude_ai_Notion__notion-fetch` 讀取，參數 `id`）。
 - **定位錨點**：只讀取 `平日LINE推播表單` 標題下方的時段表格（直到下方分隔線／`假日LINE Plus` 連結為止）。
 - **常見時段**：`0800`、`1200`、`1800`（→ `今日焦點`）、`2100`（→ `深夜乾貨`）。
-- **讀取與篩選規則**：
-  1. **有指定時段**（如「做中午／1200 的 LINE 圖」「做 1800 跟 2100」「做晚上的」）：只處理指定時段。
-  2. **未指定時段**（如「做今天的 LINE 圖」）：只抓**未勾選 `- [ ]` 且表格已填滿 3 則**的時段，自動跳過已勾選 `- [x]` 與空白表格。
-  3. **缺漏處理**：若目標時段表格為空或未滿 3 則，直接回報缺漏並停止，絕不自行補資料。
-  4. **純讀表格**：只讀 `<table>` 內的 3 列「標題／網址」，忽略表格外的附註文字（如 `YT：` 影片連結）。
+- **讀取與雙打勾（Dual-Checkbox）規則**：
+  1. **雙打勾職責分離**：每個時段下方有兩格核取方塊：
+     - `- [ ] HHMM`：**人類發布確認方塊** — AI **永遠不動它**（只讀狀態，由編輯手動按 LINE 預約傳送後自行打勾）。
+     - `- [ ] LINE 後台草稿已備妥（AI）`：**AI 後台備妥方塊** — 僅在 LINE 後台群發草稿存檔驗證完成後，由 AI 勾選為 `- [x]`（若表單尚未建該行，於 `- [ ] HHMM` 下方補入 `- [x] LINE 後台草稿已備妥（AI）`）。
+     - 回寫 Notion 一律使用 `mcp__claude_ai_Notion__notion-update-page` 的 `update_content` 局部精準替換（帶足前後文避免誤中其他時段），**嚴禁對工單／假日頁使用 `replace_content`**。
+  2. **有指定時段**（如「做中午／1200 的 LINE 圖」「做 1800 跟 2100」「做晚上的」）：只處理指定時段。
+  3. **未指定時段**（如「做今天的 LINE 圖」）：只抓**兩格方塊皆未勾選 `- [ ]` 且表格已填滿 3 則**的時段，只要任一方塊已為 `- [x]` 或表格未滿即自動跳過。
+  4. **缺漏處理**：若目標時段表格為空或未滿 3 則，直接回報缺漏並停止，絕不自行補資料。
+  5. **純讀表格**：只讀 `<table>` 內的 3 列「標題／網址」，忽略表格外的附註文字（如 `YT：` 影片連結）。
 - **檔名格式**：`YYYYMMDD-HHMM-標籤.jpg`（例：`20261207-1200-今日焦點.jpg`）。
 
 ### 模式 2：假日／連假批次模式
 - **Notion 頁面**：**假日LINE**，團隊預設 ID `3fb69f17-0dad-8096-9219-fb1de487dcab`。
 - **觸發時機**：「做假日 LINE 圖」「做週末 LINE 圖」「做連假 LINE 圖」（常見於週五或連假前一次產出多張）。
-- **讀取規則**：掃描各日期小標（`### 週六`、`### 週日` 或連假各日）下所有**未勾選 `- [ ]` 且表格有資料**的時段，一次批次產圖（自動跳過已勾選 `- [x]` 與空白表格）。
+- **讀取規則**：掃描各日期小標（`### 週六`、`### 週日` 或連假各日）下所有**兩格方塊皆未勾選 `- [ ]`（人類確認方塊與 AI 備妥方塊皆未勾）且表格有資料**的時段，一次批次執行（自動跳過任一方塊已 `- [x]` 與空白表格）。
 - **檔名格式**：`YYYYMMDD-週X-HHMM-標籤.jpg`（例：`20261212-週六-1000-今日焦點.jpg`）。
 
 ### 模式 3：手動貼表模式（免接 Notion）
@@ -61,52 +65,90 @@ description: 《數位時代》LINE 推播三格圖製作 Skill。當使用者�
    - 例：原標「中國出手整頓短劇，5大流量密碼將洗牌？」→ 第一行 `中國出手整頓短劇`／第二行 `5大流量密碼將洗牌？`（拿掉 `，`）。
    - 例：原標「全球市值10強有8家是它的客戶！台積電成為科技業造王者」→ 第一行 `全球市值10強有8家是它的客戶！`／第二行 `台積電成為科技業造王者`（保留 `！`）。
 
-## 四、標準執行步驟
+## 四、二階段、雙關卡（2-Phase, 2-Gate）標準執行流程
+
+單篇與假日批次共用**同一份 `jobs.json`**，分為「Phase 1：產圖與視覺驗收」與「Phase 2：LINE 後台草稿排程」。
+
+> **Gate 1 原則**：Phase 1 完成後一律列出成品、裁切預覽與修短標題對照等待使用者確認再進 Phase 2；僅在使用者明確指令「做完直接排進 LINE 後台草稿」的**單篇**任務中，可直接接續 Phase 2。**假日／多篇批次一律在 Gate 1 停下確認。**
+
+### Phase 1：產圖與視覺驗收（→ Gate 1）
 
 1. **準備環境與暫存工作區**：
    ```bash
    S=~/.claude/skills/line-push-image
    W=<本session的scratchpad目錄>/line_push
-   mkdir -p "$W"/{images,out}
+   mkdir -p "$W"/{images,out,qa}
    bash "$S"/scripts/fetch_font.sh
    ```
 2. **讀取並編排 `jobs.json`**：
-   - 依第一節模式讀取指定時段或批次表格；清理 Notion Markdown 網址中的跳脫反斜線（將 `\_` 還原為 `_`）。
-   - 依第三節規則先將每則標題斷成 2 行，若過長則精簡修短；若有較大幅度的修短改寫，先在對話中讓使用者確認或於出圖後主動列出對照。
+   - 依第一節模式讀取指定時段或批次表格；`jobs.json` 同時服務出圖與後台排程，每則除斷行 `lines` 外，務必保留 `original_title`、`url` 與時段的 `schedule_date`（`YYYY/MM/DD`）、`schedule_time`（`HH:MM`）。
+   - 依第三節規則先將每則標題斷成 2 行，若過長則精簡修短；Notion Markdown 的跳脫反斜線（`\_`）與 `bnext.com.tw` 的 LINE UTM 參數（`?openExternalBrowser=1&utm_source=line&utm_medium=message`）會由腳本在程式層自動正規化，無須人工手動拼接。
    - `jobs.json` 格式範例：
      ```json
      [
        {
          "filename": "20261207-1200-今日焦點.jpg",
          "badge": "今日焦點",
-         "a1": { "id": "93253", "url": "https://...", "lines": ["第一行", "第二行"], "object_position": "50% 35%" },
-         "a2": { "id": "93354", "url": "https://...", "lines": ["第一行", "第二行"], "object_position": "50% 35%" },
-         "a3": { "id": "93322", "url": "https://...", "lines": ["第一行", "第二行"], "object_position": "52% 25%" }
+         "schedule_date": "2026/12/07",
+         "schedule_time": "12:00",
+         "a1": { "id": "93253", "original_title": "完整原標...", "url": "https://www.bnext.com.tw/article/93253/...", "lines": ["第一行", "第二行"], "object_position": "50% 35%" },
+         "a2": { "id": "93354", "original_title": "完整原標...", "url": "https://www.bnext.com.tw/article/93354/...", "lines": ["第一行", "第二行"], "object_position": "50% 35%" },
+         "a3": { "id": "93322", "original_title": "完整原標...", "url": "https://www.bnext.com.tw/article/93322/...", "lines": ["第一行", "第二行"], "object_position": "52% 25%" }
        }
      ]
      ```
-3. **抓取新聞主圖**：
+3. **抓取新聞主圖（含白底圖表／低解析度提示）**：
    ```bash
    python3 "$S"/scripts/fetch_images.py --jobs "$W"/jobs.json --out-dir "$W"/images
    ```
-   - 若某篇需換成文章內其他配圖（而非 `og:image`），改用：
+   - 腳本會自動正規化網址、偵測低解析度（`w < 800`）與白底／高亮度圖表（輸出 `[hint: light/infographic ...]`），提示調整 `object_position`（例如改為 `0% 35%`）或換文內配圖。
+   - 若某篇需換成文章內其他配圖，改用：
      ```bash
      python3 "$S"/scripts/fetch_images.py --in-article "<文章網址>" --out-dir "$W"/images/candidates_<id>
      ```
      用 Read 檢視候選圖後複製覆蓋 `"$W"/images/<id>.jpg`。
-4. **渲染與自動檢查**：
+4. **渲染、寬度遙測與 QA 聯絡表**：
    ```bash
-   python3 "$S"/scripts/render.py --jobs "$W"/jobs.json --img-dir "$W"/images --out-dir "$W"/out
+   python3 "$S"/scripts/render.py --jobs "$W"/jobs.json --img-dir "$W"/images --out-dir "$W"/out --qa-dir "$W"/qa
    ```
-   - `render.py` 會先等待 `NotoSansTC-Bold` 載入完成，再檢查是否有斷行逗號殘留或任何一行超出 `976px`／`473px`。
-   - 若報 `OVERFLOW`，依提示字數修短對應標題後重跑，直到回傳 exit code 0。
-5. **視覺驗收（必做）**：
-   - 用 Read 逐張檢視 `"$W"/out/*.jpg`，確認人臉、Logo 或圖表核心沒有被邊緣裁掉或被底部標題遮擋；必要時於 `jobs.json` 調整該格的 `object_position`（或 `style`）後重跑 `render.py` 並再次檢視確認。
-6. **交付到桌面**：
-   - 將通過驗收的成品複製到 `~/Desktop/LINE推播圖/`，並回報完整檔案路徑、大小與修短過的標題對照。
+   - HTML 中繼檔預設寫入系統暫存目錄並在結束時清理，**不會**在輸出資料夾留下 `_html`。
+   - 每次渲染會印出全部 6 行的實測像素寬度（如 `a1[L1:912/976, L2:880/976]`）供快速微調；若報 `OVERFLOW` 或 `PUNCTUATION`，依提示修短標題後重跑，直到 exit code 0。
+5. **視覺驗收（1 張 QA 聯絡表）**：
+   - 用 Read 檢視 `"$W"/qa/*_qa.jpg`（上方含 A1/A2/A3 原始未裁切縮圖＋當前 `object_position`，下方為 1040×1040 成品），單時段讀 1 張即可確認人臉、Logo 或圖表核心有無裁切或遮擋；必要時調整 `object_position`（或透過 `style` 局部放大）後重跑 `render.py` 複檢。
+   - **檢查 A1 左上角防重疊**：若 A1 原圖左上角本身已有浮水印、Logo 或節目角標（例如影音／活動封面左上角標），會與模板左上角的 `今日焦點`／`深夜乾貨` 眉標打架；此時必須用 `style` 適度放大人物／主體（例：`"style": "object-position: 50% 10%; transform: scale(1.46); transform-origin: 55% 34%;"`）將原圖角標推出畫框外，或改用 `--in-article` 乾淨內文圖。
+6. **交付到桌面（Gate 1）**：
+   - 將通過驗收的成品複製到 `~/Desktop/LINE推播圖/`，並回報完整檔案路徑、大小、修短標題對照，請使用者確認是否進入 Phase 2 後台排草稿。
+
+### Phase 2：LINE 後台草稿排程與 Notion 同步（→ Gate 2）
+
+> **安全鐵律（絕對不可違反）**：後台排程腳本**永遠只執行「儲存草稿」**，程式碼與操作流程中**絕對禁止點擊「傳送」或「預約傳送群發訊息」按鈕**，最終發送權限一律交還人類核對後手動按下。
+
+1. **排程前 Dry-Run 檢查**：
+   ```bash
+   python3 "$S"/scripts/schedule_line_draft.py --jobs "$W"/jobs.json --img-dir ~/Desktop/LINE推播圖 --dry-run
+   ```
+   - 確認圖檔 `< 1 MB`、`schedule_date`／`schedule_time` 格式正確、所有 `bnext.com.tw` 網址已帶齊 UTM，以及動作標籤已套用團隊規範格式 **`A1｜<原標>`**、**`A2｜<原標>`**、**`A3｜<原標>`**（並做 100 字上限安全保護）。
+2. **執行後台草稿腳本（單一支 `ego-browser` 腳本完成）**：
+   ```bash
+   python3 "$S"/scripts/schedule_line_draft.py --jobs "$W"/jobs.json --img-dir ~/Desktop/LINE推播圖
+   ```
+   - 預設目標帳號為 `@zcr6533k`（可用 `--account` 覆寫）；若同時間已有舊草稿／舊圖文訊息需要覆蓋重做，可加 `--force-new-rm` 與 `--force-new-draft` 建立最新版。
+   - 腳本自動執行：
+     1. **登入檢查**：若 LINE OA 未登入，自動 `handOff()` 並輸出 `--space-id <id>` 提示；請同事在 Ego Lite 完成登入後加 `--space-id <id>` 接續同一個工作區重跑。
+     2. **防重複建檔**：建檔前先掃描 LINE 後台「群發訊息 → 草稿」清單，若同一日期與時間已有草稿則回報 `SKIPPED_DUPLICATE` 並略過。
+     3. **建立圖文訊息**：填入 A1 原標為項目名稱、選 3 格方形版型（`data-type="6"`）、上傳桌機版 1040×1040 JPG、填入 Action A/B/C 的標準化網址與 `A1｜...`／`A2｜...`／`A3｜...` 動作標籤、儲存並擷取 `richMessageId`。
+     4. **建立群發草稿**：設收件對象「所有好友」、選「預約傳送」填入日期時間、插入剛建立的圖文訊息、**只按「儲存草稿」**，並跳至「草稿」頁確認建立成功與擷取 `draftId`。
+     5. **防誤觸導頁並交棒**：單篇完成後導向該草稿編輯頁，多篇批次導向「草稿」清單頁，再呼叫 `handOff()` 交還給使用者。
+3. **回寫 Notion「AI 備妥方塊」並回讀驗證**：
+   - 使用 `mcp__claude_ai_Notion__notion-update-page` 的 `update_content`（**嚴禁 `replace_content`**），將已完成排程之時段底下的 `- [ ] LINE 後台草稿已備妥（AI）` 更新為 `- [x] LINE 後台草稿已備妥（AI）`（若無該行則補在 `- [ ] HHMM` 正下方）；**絕對不可改動 `- [ ] HHMM` 人類確認方塊**。
+   - 更新後用 `mcp__claude_ai_Notion__notion-fetch` 回讀一次確認表格與方塊無誤。
+4. **Gate 2 交付**：
+   - 整理摘要表（時段、圖檔路徑、Rich Message ID、Broadcast Draft ID、Notion AI 方塊狀態），請使用者在 Ego Lite 瀏覽器核對草稿內容與時間無誤後手動按「預約傳送」，發布後自行勾選 `- [x] HHMM`。
 
 ## 五、依賴與維護紀錄
 
-- **執行依賴**：系統 `python3`（3.9+）＋ Pillow ＋ Python 版 Playwright（與 `tutorial-step-image` 共用同一套環境：`pip3 install --user pillow playwright && python3 -m playwright install chromium`）。
+- **圖片製作依賴**：系統 `python3`（3.9+）＋ Pillow ＋ Python 版 Playwright（與 `tutorial-step-image` 共用同一套環境：`pip3 install --user pillow playwright && python3 -m playwright install chromium`）。
+- **後台排草稿依賴（Phase 2）**：`ego-browser`（Ego Lite）CLI，且 Ego Lite 內須曾開啟並登入《數位時代》LINE 官方帳號後台。僅跑 Phase 1 出圖時不需安裝。
 - **字型快取**：`assets/NotoSansTC-Bold.otf`（5.6 MB）不進 repo（`.gitignore`），首次執行由 `scripts/fetch_font.sh` 自 `notofonts/noto-cjk` 下載並快取於 `assets/`。
+- **腳本構成**：`scripts/line_utils.py`（網址／UTM 正規化與 100 字裁切）、`scripts/fetch_images.py`（抓主圖／文內圖與白底圖表偵測）、`scripts/render.py`（鎖定字級渲染、全行寬度遙測、QA 聯絡表）、`scripts/schedule_line_draft.py`（透過 `ego-browser` 批次建圖文訊息＋群發草稿）。
 - **安裝方式**：本體住 `~/.claude/agents/line-push-image/`，由 `~/.claude/skills/line-push-image` 建 symlink 指向它（見 `bn-claude-code-init.md` Step 2c）。`~/.claude/agents/` 會被遞迴掃描，Agent 清單也會出現同名項目，一律走 Skill 工具呼叫。

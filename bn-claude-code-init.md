@@ -28,6 +28,7 @@
 | `jq` | Notion 流程必要 | 讀取 `NOTION_TOKEN` |
 | `gh`（GitHub CLI） | 選配 | Step 6 建配件 repo 用；沒有就走網頁 |
 | `poppler`（pdftotext） | 選配、建議 | PDF 素材處理 |
+| `ego-browser`（Ego Lite） | 選配（編輯部） | `line-push-image` Phase 2 自動建立 LINE OA 圖文訊息與群發草稿用 |
 
 **動作**
 
@@ -188,6 +189,7 @@ pip3 install --user pillow playwright && python3 -m playwright install chromium
 ```
 
 - 字型檔不在 repo 裡，第一次出圖時各自的 `fetch_font.sh` 會自動下載並存回 `assets/`；`tutorial-step-image` 下載失敗會退回思源黑體並告知使用者
+- 若需要使用 `line-push-image` Phase 2（自動在 LINE OA 後台存群發草稿），請額外確認本機已安裝 `ego-browser`（Ego Lite）並曾登入公司 LINE 官方帳號後台
 - `~/.claude/agents/` 會被遞迴掃描，所以 Agent 清單也會出現 `tutorial-step-image`、`line-push-image`，這是預期行為；呼叫一律走 Skill 工具
 - **檢查點**：`ls -l ~/.claude/skills/tutorial-step-image ~/.claude/skills/line-push-image` 皆顯示箭頭指向 `~/.claude/agents/...`；`ls ~/.claude/skills/ | wc -l` = 7（5 個 stub ＋ 2 個 symlink；原本已有其他 skills 則加上原有數量）
 
