@@ -3,6 +3,8 @@
 
 HARD SAFETY RULE: This script ONLY saves Broadcast Drafts (`儲存草稿`).
 It NEVER contains or clicks final Send (`傳送`) or Schedule Send (`預約傳送群發訊息`) buttons.
+When a same-day slot's time has already passed (or `--send-now`), the draft is saved with
+`立即傳送` instead of `預約傳送`; a human still reviews it and presses `傳送` manually.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import json
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from line_utils import (
@@ -23,6 +26,8 @@ from line_utils import (
 
 MAX_IMAGE_BYTES = 1024 * 1024
 RESULT_MARKER = "__LINE_DRAFT_RESULT__:"
+# Taiwan has no DST: fixed UTC+8 is exact.
+TAIPEI_TZ = timezone(timedelta(hours=8), "Asia/Taipei")
 
 JS_TEMPLATE = r"""
 const CONFIG = __CONFIG_JSON__;
@@ -357,6 +362,28 @@ async function fillBroadcastScheduleAndAudience(page, slot) {
     }
   });
 
+  if (slot.sendNow) {
+    // 預約時間已過（當天）或指定 --send-now：選「立即傳送」（1st radio），不填日期時間；仍只按「儲存草稿」
+    await page.evaluate(() => {
+      const first = document.querySelectorAll('input[name="radio"]')[0];
+      if (first && !first.checked) {
+        if (first.labels && first.labels[0]) first.labels[0].click();
+        first.click();
+      }
+    });
+    await sleep(500);
+    const sendMode = await page.evaluate(() => {
+      const r = [...document.querySelectorAll('input[name="radio"]')].find((x) => x.checked);
+      if (!r) return "";
+      const lab = r.labels && r.labels[0] ? r.labels[0].textContent : r.parentElement ? r.parentElement.textContent : "";
+      return (lab || "").replace(/\s+/g, "");
+    });
+    if (!sendMode.includes("立即")) {
+      throw new Error(`SEND_NOW_CHECK_FAILED: checked delivery radio is '${sendMode}', not 立即傳送`);
+    }
+    return;
+  }
+
   // Select 預約傳送 (2nd radio) via DOM/label click to avoid Bootstrap custom-control interception
   await page.evaluate(() => {
     const radios = document.querySelectorAll('input[name="radio"]');
@@ -501,18 +528,20 @@ async function createBroadcastDraft(page, account, slot, richMessageId, existing
 
   // Verify in 草稿 list and extract draftId & draftUrl (prefer newly created ID over pre-existing duplicates)
   const altDate = slot.scheduleDate.replace(/\//g, "-");
+  const titlePrefix = slot.title.slice(0, 12);
+  const sameSlot = (d) =>
+    slot.sendNow
+      ? d.text.includes(titlePrefix)
+      : (d.text.includes(slot.scheduleDate) || d.text.includes(altDate)) &&
+        d.text.includes(slot.scheduleTime);
   let match = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     const drafts = await openDraftTabAndScrape(page, account);
     const newDrafts = drafts.filter((d) => !existingDraftIds.includes(d.id));
     match =
-      newDrafts.find(
-        (d) =>
-          (d.text.includes(slot.scheduleDate) || d.text.includes(altDate)) &&
-          d.text.includes(slot.scheduleTime)
-      ) ||
+      newDrafts.find(sameSlot) ||
       newDrafts[0] ||
-      findMatchingDraft(drafts, slot.scheduleDate, slot.scheduleTime);
+      (slot.sendNow ? null : findMatchingDraft(drafts, slot.scheduleDate, slot.scheduleTime));
     if (match) break;
     await sleep(1500);
   }
@@ -593,8 +622,9 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
     match = drafts.find(
       (d) =>
         String(d.id) === String(targetDraftId) &&
-        (d.text.includes(slot.scheduleDate) || d.text.includes(altDate)) &&
-        d.text.includes(slot.scheduleTime) &&
+        (slot.sendNow ||
+          ((d.text.includes(slot.scheduleDate) || d.text.includes(altDate)) &&
+            d.text.includes(slot.scheduleTime))) &&
         d.text.includes(titlePrefix)
     );
     if (match) break;
@@ -635,7 +665,15 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
   const results = [];
 
   for (const slot of CONFIG.slots) {
-    const dup = findMatchingDraft(existingDrafts, slot.scheduleDate, slot.scheduleTime);
+    // 立即傳送模式：同時段的舊預約草稿（時間已過）必須就地改成立即傳送，不可跳過；
+    // 立即傳送草稿在清單上沒有預約時間，改以圖文訊息標題比對前次建立的立即傳送草稿（只用於跳過，不自動覆寫）
+    let dup = findMatchingDraft(existingDrafts, slot.scheduleDate, slot.scheduleTime);
+    const staleScheduledDraft = Boolean(slot.sendNow && dup);
+    if (slot.sendNow && !dup) {
+      const titlePrefix = slot.title.slice(0, 12);
+      dup = existingDrafts.find((d) => d.text.includes(titlePrefix)) || null;
+    }
+    const titleOnlyMatch = Boolean(slot.sendNow && dup && !staleScheduledDraft);
     const rmMatch = !forceRm
       ? existingRichMessages.find(
           (rm) =>
@@ -646,12 +684,13 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
       : null;
 
     if (dup) {
-      if (!CONFIG.updateExisting && !CONFIG.forceNewDraft && !CONFIG.forceNewRm && rmMatch) {
+      if (!staleScheduledDraft && !CONFIG.updateExisting && !CONFIG.forceNewDraft && !CONFIG.forceNewRm && rmMatch) {
         results.push({
           filename: slot.filename,
           scheduleDate: slot.scheduleDate,
           scheduleTime: slot.scheduleTime,
           status: "SKIPPED_DUPLICATE",
+          sendNow: Boolean(slot.sendNow),
           richMessageId: rmMatch.id,
           richMessageReused: true,
           draftId: dup.id,
@@ -661,7 +700,7 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
         continue;
       }
 
-      if (!CONFIG.forceNewDraft) {
+      if (!CONFIG.forceNewDraft && (!titleOnlyMatch || CONFIG.updateExisting)) {
         const richMessageId = await createRichMessage(page, account, slot);
         const { draftId, draftUrl, draftText } = await updateBroadcastDraftInPlace(
           page,
@@ -677,6 +716,7 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
           scheduleDate: slot.scheduleDate,
           scheduleTime: slot.scheduleTime,
           status: "UPDATED_DRAFT",
+          sendNow: Boolean(slot.sendNow),
           richMessageId,
           richMessageReused: false,
           draftId,
@@ -710,6 +750,7 @@ async function updateBroadcastDraftInPlace(page, account, slot, richMessageId, t
       scheduleDate: slot.scheduleDate,
       scheduleTime: slot.scheduleTime,
       status: "CREATED_DRAFT",
+      sendNow: Boolean(slot.sendNow),
       richMessageId,
       richMessageReused,
       draftId,
@@ -749,7 +790,10 @@ def build_config(
     force_new_rm: bool = False,
     force_new_draft: bool = False,
     update_existing: bool = False,
+    force_send_now: bool = False,
+    now: datetime | None = None,
 ) -> dict:
+    now = now or datetime.now(TAIPEI_TZ)
     with open(jobs_path, "r", encoding="utf-8") as f:
         jobs = json.load(f)
 
@@ -787,6 +831,23 @@ def build_config(
             errors.append(f"Slot #{idx} ({fname}): {exc}")
             sched_time = ""
 
+        # 傳送模式：當天時段已過 → 立即傳送（仍只存草稿）；過去日期一律拒絕，避免誤推舊時段
+        send_now = False
+        send_now_reason = ""
+        if sched_date and sched_time:
+            sched_dt = datetime.strptime(f"{sched_date} {sched_time}", "%Y/%m/%d %H:%M").replace(
+                tzinfo=TAIPEI_TZ
+            )
+            if sched_dt.date() < now.date():
+                errors.append(
+                    f"Slot #{idx} ({fname}): schedule_date {sched_date} is before today "
+                    f"({now:%Y/%m/%d}); refusing to build a draft for a past day"
+                )
+            elif force_send_now:
+                send_now, send_now_reason = True, "--send-now"
+            elif sched_dt <= now:
+                send_now, send_now_reason = True, f"{sched_time} 已過，現在 {now:%H:%M}"
+
         cell_data = {}
         for key, prefix in (("a1", "A1｜"), ("a2", "A2｜"), ("a3", "A3｜")):
             cell = slot.get(key)
@@ -816,6 +877,8 @@ def build_config(
                     "imagePath": str(img_path),
                     "scheduleDate": sched_date,
                     "scheduleTime": sched_time,
+                    "sendNow": send_now,
+                    "sendNowReason": send_now_reason,
                     "title": cell_data["a1"]["original_title"],
                     "urlA": cell_data["a1"]["url"],
                     "labelA": cell_data["a1"]["label"],
@@ -870,6 +933,11 @@ def main() -> None:
         help="Upload a new Rich Message (new JPG) and update the existing Broadcast Draft in place.",
     )
     parser.add_argument(
+        "--send-now",
+        action="store_true",
+        help="Save drafts as 立即傳送 instead of 預約傳送 (auto-applied when a same-day slot time has passed). Still only 儲存草稿.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Validate payloads, UTM normalization, and image files without launching ego-browser.",
@@ -885,6 +953,7 @@ def main() -> None:
             args.force_new_rm,
             args.force_new_draft,
             args.update_existing,
+            args.send_now,
         )
     except Exception as exc:
         print(f"VALIDATION_ERROR:\n{exc}", file=sys.stderr)
@@ -892,7 +961,8 @@ def main() -> None:
 
     print(f"Validated {len(config['slots'])} slot(s) for account {config['account']}:")
     for s in config["slots"]:
-        print(f"  - {s['scheduleDate']} {s['scheduleTime']} | {s['filename']} | title={s['title']}")
+        mode = f"立即傳送（{s['sendNowReason']}）" if s["sendNow"] else "預約傳送"
+        print(f"  - {s['scheduleDate']} {s['scheduleTime']} | {mode} | {s['filename']} | title={s['title']}")
         print(f"    A1: {s['labelA']} -> {s['urlA']}")
         print(f"    A2: {s['labelB']} -> {s['urlB']}")
         print(f"    A3: {s['labelC']} -> {s['urlC']}")
@@ -956,9 +1026,14 @@ def main() -> None:
             if r.get("replacedDraftId")
             else ""
         )
+        mode = "立即傳送" if r.get("sendNow") else "預約傳送"
         print(
-            f"  [{r['status']}] {r['scheduleDate']} {r['scheduleTime']} | "
+            f"  [{r['status']}] {r['scheduleDate']} {r['scheduleTime']} | {mode} | "
             f"RM={r.get('richMessageId')}{reused} | Draft={r.get('draftId')}{replaced} | {r.get('draftUrl')}"
+        )
+    if any(r.get("sendNow") for r in result_payload.get("results", [])):
+        print(
+            "\nSEND_NOW: 立即傳送草稿已存好（未送出）。請在後台核對後由人類手動按「傳送」。"
         )
 
 

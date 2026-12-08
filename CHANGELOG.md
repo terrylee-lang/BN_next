@@ -7,6 +7,47 @@
 
 ---
 
+## v3.6.4：2026-12-08
+
+**`line-push-image/` 新增 Notion 雙軌自動切換讀寫（`notion_line_sync.py`：API 優先 → `ego-browser` 網頁兜底）**
+
+源頭：同事多使用個人 Notion 帳號並跨 Workspace 共享「編輯台工單」，導致 `claude.ai` Notion 連接器或個人 `NOTION_TOKEN` 讀不到共享工單（404），或直接打 REST API 時未展開 `table_row` 造成表格空白。本版在保留既有高速 API 路徑的同時，加上零設定成本的 `ego-browser` 自動備援。
+
+### 變更（`line-push-image/`）
+
+- 新增 `scripts/notion_line_sync.py`（支援 `read` 與 `check-ai` 兩個子命令）：
+  - **API 優先**：依序讀取 `LINE_NOTION_TOKEN`（編輯部可選配 LINE 專用 token）或 `NOTION_TOKEN`（位於 `~/.claude/settings.local.json`），透過 Notion REST API **自動遞迴展開 `table_row`**，並以單點 `PATCH /v1/blocks/{id}` 勾選 AI 方塊（完全不碰人類確認方塊與資料庫）
+  - **`ego-browser` 自動備援**：若無可用 token 或 API 回傳 401／403／404，自動切換成 `ego-browser` 開啟 Notion 頁面、處理虛擬滾動收集各時段表格並勾選網頁 AI 方塊；未登入時自動 `handOff()` 請使用者登入後加 `--space-id` 接續
+- 更新 `SKILL.md`：第一節、第四節與第五節整合 `notion_line_sync.py` 雙軌流程說明
+
+### 交接文件同步
+
+- `README.md`：版本紀錄更新至 v3.6.4
+
+---
+
+## v3.6.3：2026-12-08
+
+**`line-push-image/` 預約時間已過仍要發這一檔：自動改走「立即傳送」草稿**
+
+源頭：2026-12-08 的 1200 檔在 12:07 才完成出圖，表單上的 12:00 已過，原腳本只會選「預約傳送」並填過去的時間。編輯決定這種情況一律改成立即傳送，其餘流程不變，最後仍由人類按下傳送。
+
+### 變更（`line-push-image/`）
+
+- `scripts/schedule_line_draft.py`：
+  - 執行當下若時段日期是今天、時間已過（台灣時間），該時段自動選「立即傳送」、不填日期時間，並確認選中的確實是立即傳送，否則中止（`SEND_NOW_CHECK_FAILED`）；仍**只按「儲存草稿」**，絕不按傳送
+  - 新增 `--send-now`：時間未到也強制改立即傳送
+  - `schedule_date` 早於今天一律拒絕（`VALIDATION_ERROR`），防止誤推舊時段
+  - 防重複：同時段已有過期的預約草稿 → 就地改成立即傳送（`UPDATED_DRAFT`）；前次已建的立即傳送草稿以 A1 標題比對，3 則一致則 `SKIPPED_DUPLICATE`。只靠標題比對到的草稿不會自動覆寫，要覆寫需加 `--update-existing`
+  - Dry-run 與執行摘要逐時段標示 `預約傳送`／`立即傳送`
+- `SKILL.md`：Phase 2 新增「預約時間已過」說明；Gate 1 交付時若已過時段直接註明會改立即傳送、不另詢問；Gate 2 提醒立即傳送草稿按「傳送」
+
+### 交接文件同步
+
+- `README.md`：版本紀錄更新至 v3.6.3
+
+---
+
 ## v3.6.2：2026-12-07
 
 **`line-push-image/` 支援換稿／重做時「就地更新既有群發草稿」（`UPDATED_DRAFT`）與單篇直達草稿編輯頁**
